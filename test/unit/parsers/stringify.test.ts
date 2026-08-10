@@ -84,6 +84,17 @@ describe('stringify', () => {
         expect(result).toBe(original)
       }
     })
+
+    it('should roundtrip NIL and MAX UUIDs', () => {
+      const specialUuids = [
+        '00000000-0000-0000-0000-000000000000',
+        'ffffffff-ffff-ffff-ffff-ffffffffffff',
+      ]
+
+      for (const uuid of specialUuids) {
+        expect(stringify(parse(uuid))).toBe(uuid)
+      }
+    })
   })
 
   describe('error handling', () => {

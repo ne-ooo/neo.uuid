@@ -36,6 +36,19 @@ export function stringify(bytes: Uint8Array): string {
     throw new Error(`UUID must be exactly 16 bytes, got ${bytes.length}`)
   }
 
+  return unsafeStringify(bytes)
+}
+
+/**
+ * Format the first 16 bytes without validating their length.
+ *
+ * Internal generators use fixed-size buffers and SHA-1 digests whose sizes
+ * are guaranteed by construction. Keeping this separate preserves strict
+ * validation for the public stringify() API without taxing generation paths.
+ *
+ * @internal
+ */
+export function unsafeStringify(bytes: Uint8Array): string {
   // Use lookup table for fast byte-to-hex conversion
   // Manual string concatenation is faster than template literals or array join
   return (

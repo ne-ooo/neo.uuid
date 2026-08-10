@@ -1,7 +1,7 @@
 {
   "name": "@lpm.dev/neo.uuid",
   "version": "1.0.0",
-  "description": "Zero-dependency UUID library - Modern, tree-shakeable alternative to uuid package",
+  "description": "Zero-dependency UUID v4, v5, and v7 library for Node.js and browsers",
   "author": "neo",
   "license": "MIT",
   "type": "module",
@@ -9,6 +9,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./dist/index.browser.js",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
@@ -16,21 +17,29 @@
   },
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
+  "browser": "./dist/index.browser.js",
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
     ".lpm",
     "README.md",
+    "BENCHMARKS.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && tsup --config tsup.browser.config.ts",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:dist": "node test/consumer/exports.mjs",
     "test:watch": "vitest",
-    "bench": "vitest bench --run",
-    "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build && npm run test"
+    "bench": "vitest bench --run --no-file-parallelism --maxWorkers=1",
+    "typecheck": "lpm run typecheck:src && lpm run typecheck:test && lpm run typecheck:bench",
+    "typecheck:src": "tsc --project tsconfig.json --noEmit",
+    "typecheck:test": "tsc --project tsconfig.test.json",
+    "typecheck:bench": "tsc --project tsconfig.bench.json",
+    "release:check": "lpm run typecheck && lpm run test:coverage && lpm run build && lpm run test:dist && lpm audit --level high --fail-on vuln",
+    "prepublishOnly": "lpm run release:check"
   },
   "keywords": [
     "lpm",
@@ -56,12 +65,20 @@
   },
   "homepage": "https://github.com/ne-ooo/neo.uuid#readme",
   "devDependencies": {
-    "@types/node": "^20.11.0",
-    "nanoid": "^5.0.0",
-    "tsup": "^8.0.1",
-    "typescript": "^5.3.3",
-    "uuid": "^11.0.0",
-    "vitest": "^1.6.1"
+    "@types/node": "^18.19.130",
+    "@vitest/coverage-v8": "^3.2.4",
+    "nanoid": "^5.1.16",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "uuid": "^11.1.1",
+    "vite": "^6.4.3",
+    "vitest": "^3.2.4"
+  },
+  "lpm": {
+    "overrides": {
+      "tsup>esbuild": "0.28.2",
+      "test-exclude": "7.0.1"
+    }
   },
   "engines": {
     "node": ">=18.0.0"

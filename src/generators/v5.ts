@@ -1,5 +1,25 @@
+import { runtimeCrypto } from '#runtime-crypto'
 import { parse } from '../parsers/parse.js'
-import { stringify } from '../parsers/stringify.js'
+import { unsafeStringify } from '../parsers/stringify.js'
+import { sha1 } from '../utils/sha1.js'
+
+const textEncoder = new TextEncoder()
+const DNS_NAMESPACE_BYTES = Uint8Array.of(
+  0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1,
+  0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8
+)
+const URL_NAMESPACE_BYTES = Uint8Array.of(
+  0x6b, 0xa7, 0xb8, 0x11, 0x9d, 0xad, 0x11, 0xd1,
+  0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8
+)
+const OID_NAMESPACE_BYTES = Uint8Array.of(
+  0x6b, 0xa7, 0xb8, 0x12, 0x9d, 0xad, 0x11, 0xd1,
+  0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8
+)
+const X500_NAMESPACE_BYTES = Uint8Array.of(
+  0x6b, 0xa7, 0xb8, 0x14, 0x9d, 0xad, 0x11, 0xd1,
+  0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8
+)
 
 /**
  * Generate UUID v5 (SHA-1 namespace)
@@ -8,15 +28,19 @@ import { stringify } from '../parsers/stringify.js'
  * Same namespace + name combination will always produce the same UUID (deterministic).
  *
  * This is useful for:
- * - Content-addressed identifiers
+ * - Stable identifiers derived from namespaced input
  * - Idempotent operations
  * - Reproducible UUIDs from known inputs
  *
+ * UUID v5 is deterministic and uses SHA-1 as required by RFC 9562. Do not use
+ * it for authentication, secrets, password hashing, integrity checks, or
+ * collision-resistant content addressing.
+ *
  * **Note**: This is an async function because it uses Web Crypto API's SHA-1.
- * For synchronous generation in Node.js, use {@link uuidv5Sync}.
+ * For synchronous generation, use {@link uuidv5Sync}.
  *
  * @param name - Name string to hash
- * @param namespace - Namespace UUID (string or bytes). Use predefined constants like NAMESPACE_DNS, NAMESPACE_URL
+ * @param namespace - Namespace UUID string or exactly 16 bytes. Use predefined constants like NAMESPACE_DNS, NAMESPACE_URL
  * @returns Promise<UUID v5 string>
  *
  * @example
@@ -24,7 +48,7 @@ import { stringify } from '../parsers/stringify.js'
  * import { uuidv5, NAMESPACE_DNS } from '@lpm.dev/neo.uuid'
  *
  * const id = await uuidv5('example.com', NAMESPACE_DNS)
- * // '9073926b-929f-51c2-9e9b-9f6d8c3f7e15'
+ * // 'cfbff0d1-9375-5685-968c-48ce8b15ae17'
  *
  * // Same input always produces same output
  * const id2 = await uuidv5('example.com', NAMESPACE_DNS)
@@ -41,42 +65,30 @@ export async function uuidv5(
   name: string,
   namespace: string | Uint8Array
 ): Promise<string> {
-  // Convert namespace to bytes if it's a string
-  const namespaceBytes =
-    typeof namespace === 'string' ? parse(namespace) : namespace
-
-  // Convert name to UTF-8 bytes
-  const nameBytes = new TextEncoder().encode(name)
-
-  // Combine namespace + name
-  const combined = new Uint8Array(namespaceBytes.length + nameBytes.length)
-  combined.set(namespaceBytes, 0)
-  combined.set(nameBytes, namespaceBytes.length)
+  const combined = encodeHashInput(name, namespace)
 
   // Hash using SHA-1 via Web Crypto API
-  const hashBuffer = await crypto.subtle.digest('SHA-1', combined)
+  const hashBuffer = await runtimeCrypto.subtle.digest('SHA-1', combined)
   const hashBytes = new Uint8Array(hashBuffer)
 
-  // Take first 16 bytes of the 20-byte SHA-1 hash
-  const uuidBytes = hashBytes.slice(0, 16)
-
   // Set version (5) in bits 48-51 (byte 6, upper nibble)
-  uuidBytes[6] = (uuidBytes[6]! & 0x0f) | 0x50 // 0101 0000 = version 5
+  hashBytes[6] = (hashBytes[6]! & 0x0f) | 0x50 // 0101 0000 = version 5
 
   // Set variant (10) in bits 64-65 (byte 8, upper 2 bits)
-  uuidBytes[8] = (uuidBytes[8]! & 0x3f) | 0x80 // 10xx xxxx = RFC 4122 variant
+  hashBytes[8] = (hashBytes[8]! & 0x3f) | 0x80 // 10xx xxxx = RFC 4122 variant
 
-  return stringify(uuidBytes)
+  return unsafeStringify(hashBytes)
 }
 
 /**
- * Generate UUID v5 synchronously (Node.js only)
+ * Generate UUID v5 synchronously
  *
- * Synchronous version of {@link uuidv5} using Node.js crypto module.
- * Only works in Node.js environment, not in browsers.
+ * Portable synchronous version of {@link uuidv5}. It uses the SHA-1 algorithm
+ * required by UUID v5 and works in Node.js, browsers, and other JavaScript
+ * runtimes.
  *
  * @param name - Name string to hash
- * @param namespace - Namespace UUID (string or bytes)
+ * @param namespace - Namespace UUID string or exactly 16 bytes
  * @returns UUID v5 string
  *
  * @example
@@ -87,46 +99,62 @@ export async function uuidv5(
  * // Same UUID as async version, but synchronous
  * ```
  *
- * @see {@link uuidv5} for async version (works in browsers)
+ * @see {@link uuidv5} for the asynchronous Web Crypto version
  */
 export function uuidv5Sync(
   name: string,
   namespace: string | Uint8Array
 ): string {
-  // Import Node.js crypto module dynamically
-  // This will fail in browsers, which is expected
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const crypto = require('crypto')
+  const digest = sha1(encodeHashInput(name, namespace))
+  digest[6] = (digest[6]! & 0x0f) | 0x50
+  digest[8] = (digest[8]! & 0x3f) | 0x80
 
-    // Convert namespace to bytes if it's a string
-    const namespaceBytes =
-      typeof namespace === 'string' ? parse(namespace) : namespace
+  return unsafeStringify(digest)
+}
 
-    // Convert name to UTF-8 bytes
-    const nameBytes = new TextEncoder().encode(name)
+function getNamespaceBytes(namespace: string | Uint8Array): Uint8Array {
+  let bytes: unknown = namespace
 
-    // Combine namespace + name
-    const combined = Buffer.concat([
-      Buffer.from(namespaceBytes),
-      Buffer.from(nameBytes),
-    ])
+  if (typeof namespace === 'string') {
+    // These four namespaces cover the common API path. Reuse immutable
+    // internal byte arrays instead of validating, slicing, and parsing their
+    // well-known string values on every call. Other namespace strings retain
+    // the same strict parsing behavior.
+    switch (namespace) {
+      case '6ba7b810-9dad-11d1-80b4-00c04fd430c8':
+        return DNS_NAMESPACE_BYTES
+      case '6ba7b811-9dad-11d1-80b4-00c04fd430c8':
+        return URL_NAMESPACE_BYTES
+      case '6ba7b812-9dad-11d1-80b4-00c04fd430c8':
+        return OID_NAMESPACE_BYTES
+      case '6ba7b814-9dad-11d1-80b4-00c04fd430c8':
+        return X500_NAMESPACE_BYTES
+      default:
+        bytes = parse(namespace)
+    }
+  }
 
-    // Hash using SHA-1
-    const hash = crypto.createHash('sha1').update(combined).digest()
-    const hashBytes = new Uint8Array(hash)
+  if (!(bytes instanceof Uint8Array)) {
+    throw new TypeError('UUID v5 namespace must be a UUID string or Uint8Array')
+  }
 
-    // Take first 16 bytes
-    const uuidBytes = hashBytes.slice(0, 16)
-
-    // Set version (5) and variant (10)
-    uuidBytes[6] = (uuidBytes[6]! & 0x0f) | 0x50
-    uuidBytes[8] = (uuidBytes[8]! & 0x3f) | 0x80
-
-    return stringify(uuidBytes)
-  } catch (error) {
-    throw new Error(
-      'uuidv5Sync requires Node.js crypto module. Use uuidv5() in browsers.'
+  if (bytes.length !== 16) {
+    throw new RangeError(
+      `UUID v5 namespace must be exactly 16 bytes, got ${bytes.length}`
     )
   }
+
+  return bytes
+}
+
+function encodeHashInput(
+  name: string,
+  namespace: string | Uint8Array
+): Uint8Array<ArrayBuffer> {
+  const namespaceBytes = getNamespaceBytes(namespace)
+  const nameBytes = textEncoder.encode(name)
+  const combined = new Uint8Array(16 + nameBytes.length)
+  combined.set(namespaceBytes)
+  combined.set(nameBytes, 16)
+  return combined
 }

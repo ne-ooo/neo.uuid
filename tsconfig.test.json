@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "declarationMap": false,
+    "exactOptionalPropertyTypes": false,
+    "noEmit": true,
+    "paths": {
+      "#runtime-crypto": ["src/utils/crypto.node.ts"]
+    },
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["test/unit/**/*.ts"],
+  "exclude": ["node_modules", "dist", "coverage"]
+}

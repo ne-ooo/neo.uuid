@@ -74,11 +74,22 @@ describe('version', () => {
       expect(version(uuid)).toBe(null)
     })
 
-    it('should return null for NIL UUID', () => {
-      // NIL has version 0 which is not valid
+    it('should return version 0 for NIL UUID', () => {
       const uuid = '00000000-0000-0000-0000-000000000000'
 
-      expect(version(uuid)).toBe(null)
+      expect(version(uuid)).toBe(0)
+    })
+
+    it('should return version 15 for MAX UUID', () => {
+      const uuid = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
+
+      expect(version(uuid)).toBe(15)
+    })
+
+    it('should return version 15 for uppercase MAX UUID', () => {
+      const uuid = 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF'
+
+      expect(version(uuid)).toBe(15)
     })
   })
 

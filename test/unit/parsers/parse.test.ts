@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parse } from '../../../src/parsers/parse.js'
 import { uuidv4 } from '../../../src/generators/v4.js'
-import { uuidv7 } from '../../../src/generators/v7.js'
 
 describe('parse', () => {
   describe('valid UUIDs', () => {
@@ -33,6 +32,14 @@ describe('parse', () => {
 
       expect(bytes).toBeInstanceOf(Uint8Array)
       expect(bytes.length).toBe(16)
+    })
+
+    it('should parse NIL and MAX UUIDs', () => {
+      const nil = parse('00000000-0000-0000-0000-000000000000')
+      const max = parse('ffffffff-ffff-ffff-ffff-ffffffffffff')
+
+      expect(nil).toEqual(new Uint8Array(16))
+      expect(max).toEqual(new Uint8Array(16).fill(0xff))
     })
   })
 
