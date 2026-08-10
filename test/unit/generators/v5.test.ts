@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { uuidv5, uuidv5Sync } from '../../../src/generators/v5.js'
 import {
+  MAX,
+  NIL,
   NAMESPACE_DNS,
   NAMESPACE_URL,
   NAMESPACE_OID,
@@ -166,6 +168,41 @@ describe('uuidv5', () => {
 
       expect(uuidFromString).toBe(uuidFromBytes)
     })
+
+    it('should preserve case-insensitive parsing for standard namespaces', async () => {
+      const uppercaseNamespace = NAMESPACE_DNS.toUpperCase()
+
+      expect(await uuidv5('test', uppercaseNamespace)).toBe(
+        await uuidv5('test', NAMESPACE_DNS)
+      )
+      expect(uuidv5Sync('test', uppercaseNamespace)).toBe(
+        uuidv5Sync('test', NAMESPACE_DNS)
+      )
+    })
+
+    it('should reject namespaces that are not exactly 16 bytes', async () => {
+      for (const length of [0, 1, 15, 17]) {
+        await expect(uuidv5('test', new Uint8Array(length))).rejects.toThrow(
+          `namespace must be exactly 16 bytes, got ${length}`
+        )
+      }
+    })
+
+    it('should reject non-Uint8Array namespace values', async () => {
+      await expect(
+        uuidv5('test', new Int8Array(16) as unknown as Uint8Array)
+      ).rejects.toThrow('namespace must be a UUID string or Uint8Array')
+    })
+
+    it('should accept NIL and MAX as special UUID namespaces', async () => {
+      for (const namespace of [NIL, MAX]) {
+        const asyncUuid = await uuidv5('test', namespace)
+        const syncUuid = uuidv5Sync('test', namespace)
+
+        expect(asyncUuid).toBe(syncUuid)
+        expect(asyncUuid[14]).toBe('5')
+      }
+    })
   })
 })
 
@@ -183,6 +220,44 @@ describe('uuidv5Sync', () => {
       const asyncUuid = await uuidv5('test', NAMESPACE_DNS)
 
       expect(syncUuid).toBe(asyncUuid)
+    })
+
+    it('should match the known DNS namespace vector', () => {
+      expect(uuidv5Sync('example.com', NAMESPACE_DNS)).toBe(
+        'cfbff0d1-9375-5685-968c-48ce8b15ae17'
+      )
+    })
+
+    it('should match the async implementation across SHA-1 block sizes', async () => {
+      const names = [
+        '',
+        'a',
+        'a'.repeat(39),
+        'a'.repeat(40),
+        'a'.repeat(41),
+        'a'.repeat(1000),
+        'emoji: 😀',
+      ]
+
+      for (const name of names) {
+        expect(uuidv5Sync(name, NAMESPACE_DNS)).toBe(
+          await uuidv5(name, NAMESPACE_DNS)
+        )
+      }
+    })
+
+    it('should preserve namespace validation errors', () => {
+      expect(() => uuidv5Sync('test', 'not-a-uuid')).toThrow(
+        'Invalid UUID: not-a-uuid'
+      )
+    })
+
+    it('should reject namespaces that are not exactly 16 bytes', () => {
+      for (const length of [0, 1, 15, 17]) {
+        expect(() => uuidv5Sync('test', new Uint8Array(length))).toThrow(
+          `namespace must be exactly 16 bytes, got ${length}`
+        )
+      }
     })
 
     it('should be deterministic', () => {

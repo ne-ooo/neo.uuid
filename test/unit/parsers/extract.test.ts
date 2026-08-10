@@ -1,13 +1,19 @@
-import { describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect } from 'vitest'
 import { extractTimestamp, extractTimestampMs } from '../../../src/parsers/extract.js'
 import { uuidv4 } from '../../../src/generators/v4.js'
-import { uuidv7 } from '../../../src/generators/v7.js'
+import { createUuidV7Generator } from '../../../src/generators/v7.js'
+
+let generateV7: ReturnType<typeof createUuidV7Generator>
+
+beforeEach(() => {
+  generateV7 = createUuidV7Generator()
+})
 
 describe('extractTimestamp', () => {
   describe('UUID v7', () => {
     it('should extract timestamp from UUID v7', () => {
       const now = Date.now()
-      const uuid = uuidv7({ timestamp: now })
+      const uuid = generateV7({ timestamp: now })
 
       const extracted = extractTimestamp(uuid)
 
@@ -17,7 +23,7 @@ describe('extractTimestamp', () => {
 
     it('should extract timestamp with millisecond precision', () => {
       const timestamp = Date.parse('2025-01-15T12:00:00.123Z')
-      const uuid = uuidv7({ timestamp })
+      const uuid = generateV7({ timestamp })
 
       const extracted = extractTimestamp(uuid)
 
@@ -26,7 +32,7 @@ describe('extractTimestamp', () => {
     })
 
     it('should extract timestamp at Unix epoch', () => {
-      const uuid = uuidv7({ timestamp: 0 })
+      const uuid = generateV7({ timestamp: 0 })
 
       const extracted = extractTimestamp(uuid)
 
@@ -37,7 +43,7 @@ describe('extractTimestamp', () => {
     it('should extract timestamp from far future', () => {
       // Year 3000
       const timestamp = Date.parse('3000-01-01T00:00:00.000Z')
-      const uuid = uuidv7({ timestamp })
+      const uuid = generateV7({ timestamp })
 
       const extracted = extractTimestamp(uuid)
 
@@ -46,7 +52,7 @@ describe('extractTimestamp', () => {
 
     it('should handle current time accurately', () => {
       const beforeMs = Date.now()
-      const uuid = uuidv7()
+      const uuid = generateV7()
       const afterMs = Date.now()
 
       const extracted = extractTimestamp(uuid)
@@ -93,7 +99,7 @@ describe('extractTimestampMs', () => {
   describe('UUID v7', () => {
     it('should extract timestamp as milliseconds', () => {
       const now = Date.now()
-      const uuid = uuidv7({ timestamp: now })
+      const uuid = generateV7({ timestamp: now })
 
       const extracted = extractTimestampMs(uuid)
 
@@ -102,15 +108,22 @@ describe('extractTimestampMs', () => {
 
     it('should extract exact timestamp', () => {
       const timestamp = 1737028800123 // 2025-01-16T12:00:00.123Z
-      const uuid = uuidv7({ timestamp })
+      const uuid = generateV7({ timestamp })
 
       const extracted = extractTimestampMs(uuid)
 
       expect(extracted).toBe(timestamp)
     })
 
+    it('should extract a timestamp from an uppercase UUID', () => {
+      const timestamp = 1737028800123
+      const uuid = generateV7({ timestamp }).toUpperCase()
+
+      expect(extractTimestampMs(uuid)).toBe(timestamp)
+    })
+
     it('should extract timestamp at epoch', () => {
-      const uuid = uuidv7({ timestamp: 0 })
+      const uuid = generateV7({ timestamp: 0 })
 
       const extracted = extractTimestampMs(uuid)
 
@@ -119,7 +132,7 @@ describe('extractTimestampMs', () => {
 
     it('should extract large timestamp', () => {
       const timestamp = 32503680000000 // Year 3000
-      const uuid = uuidv7({ timestamp })
+      const uuid = generateV7({ timestamp })
 
       const extracted = extractTimestampMs(uuid)
 
@@ -127,7 +140,7 @@ describe('extractTimestampMs', () => {
     })
 
     it('should match extractTimestamp().getTime()', () => {
-      const uuid = uuidv7()
+      const uuid = generateV7()
 
       const asDate = extractTimestamp(uuid)
       const asMs = extractTimestampMs(uuid)
@@ -162,9 +175,9 @@ describe('extractTimestampMs', () => {
     it('should handle UUIDs generated in same millisecond', () => {
       const timestamp = Date.now()
 
-      const uuid1 = uuidv7({ timestamp })
-      const uuid2 = uuidv7({ timestamp })
-      const uuid3 = uuidv7({ timestamp })
+      const uuid1 = generateV7({ timestamp })
+      const uuid2 = generateV7({ timestamp })
+      const uuid3 = generateV7({ timestamp })
 
       const ts1 = extractTimestampMs(uuid1)
       const ts2 = extractTimestampMs(uuid2)
@@ -180,7 +193,7 @@ describe('extractTimestampMs', () => {
       const timestamps = [1000, 2000, 3000, 4000, 5000]
 
       for (const ts of timestamps) {
-        const uuid = uuidv7({ timestamp: ts })
+        const uuid = generateV7({ timestamp: ts })
         const extracted = extractTimestampMs(uuid)
 
         expect(extracted).toBe(ts)

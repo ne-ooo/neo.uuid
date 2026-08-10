@@ -1,6 +1,6 @@
 ---
 name: migrate-from-uuid
-description: Migration guide from uuid npm package to neo.uuid — same v4/v5 API, new v7 with timestamp extraction, 1.57x faster v4, tree-shakeable, TypeScript native, zero dependencies, missing v1/v3/v6/v8
+description: Migrate no-option UUID generation and utility calls from uuid 11 to neo.uuid, with explicit API and error-behavior differences
 version: "1.0.0"
 globs:
   - "**/*.ts"
@@ -9,178 +9,247 @@ globs:
   - "**/*.jsx"
 ---
 
-# Migrating from uuid to @lpm.dev/neo.uuid
+# Migrate from uuid 11 to @lpm.dev/neo.uuid
 
-## Why Migrate
+## Scope
 
-| | uuid | neo.uuid |
-|---|------|----------|
-| **v4 Performance** | Baseline | 1.57x faster |
-| **Tree-shaking** | Partial | Full |
-| **TypeScript** | `@types/uuid` | Built-in |
-| **ESM** | Dual | ESM + CJS |
-| **v7 Support** | Yes | Yes + timestamp extraction |
-| **Dependencies** | Zero | Zero |
-| **Bundle** | ~12 KB | ~5.7 KB (all features) |
+neo.uuid generates UUID versions 4, 5, and 7. It does not generate UUID
+versions 1, 3, 6, or 8.
 
-## Function Mapping
+The packages have similar function names, but they are not complete drop-in
+replacements. The option, buffer, and error contracts differ.
 
-### UUID Generation
+## Install the package
 
-```typescript
-// Before
-import { v4 as uuidv4 } from 'uuid'
-import { v5 as uuidv5 } from 'uuid'
-import { v7 as uuidv7 } from 'uuid'
-
-const id = uuidv4()
-const deterministic = uuidv5('example.com', uuidv5.DNS)
-const timeOrdered = uuidv7()
-
-// After
-import { uuidv4, uuidv5, uuidv7, NAMESPACE_DNS } from '@lpm.dev/neo.uuid'
-
-const id = uuidv4()
-const deterministic = await uuidv5('example.com', NAMESPACE_DNS)  // Note: async!
-const timeOrdered = uuidv7()
+```sh
+lpm install @lpm.dev/neo.uuid
 ```
 
-### Key Difference: v5 is Async
+Keep `uuid` installed until all required UUID versions and call signatures are
+accounted for.
 
-The biggest API difference — `uuidv5` is async in neo.uuid (uses Web Crypto API for cross-platform support):
+## Map no-option generation
+
+No-option v4 and v7 string calls need only an import change.
+
+Before:
 
 ```typescript
-// uuid package — synchronous
+import { v4 as uuidv4, v7 as uuidv7 } from 'uuid'
+
+const randomId = uuidv4()
+const orderedId = uuidv7()
+```
+
+After:
+
+```typescript
+import { uuidv4, uuidv7 } from '@lpm.dev/neo.uuid'
+
+const randomId = uuidv4()
+const orderedId = uuidv7()
+```
+
+neo.uuid does not support buffer-output arguments for these functions.
+
+## Migrate UUID v5
+
+The `uuid` v5 function is synchronous. Use `uuidv5Sync()` for the closest
+control-flow match.
+
+Before:
+
+```typescript
 import { v5 as uuidv5 } from 'uuid'
+
 const id = uuidv5('example.com', uuidv5.DNS)
+```
 
-// neo.uuid — async (cross-platform)
-import { uuidv5, NAMESPACE_DNS } from '@lpm.dev/neo.uuid'
-const id = await uuidv5('example.com', NAMESPACE_DNS)
+After:
 
-// neo.uuid — sync (Node.js only)
-import { uuidv5Sync, NAMESPACE_DNS } from '@lpm.dev/neo.uuid'
+```typescript
+import { NAMESPACE_DNS, uuidv5Sync } from '@lpm.dev/neo.uuid'
+
 const id = uuidv5Sync('example.com', NAMESPACE_DNS)
 ```
 
-### Validation
+If an asynchronous Web Crypto call fits the application, use `uuidv5()`:
 
 ```typescript
-// Before
-import { validate, version } from 'uuid'
+import { NAMESPACE_DNS, uuidv5 } from '@lpm.dev/neo.uuid'
 
-validate('550e8400-e29b-41d4-a716-446655440000')  // true
-version('550e8400-e29b-41d4-a716-446655440000')   // 4
-
-// After — identical API
-import { validate, version } from '@lpm.dev/neo.uuid'
-
-validate('550e8400-e29b-41d4-a716-446655440000')  // true
-version('550e8400-e29b-41d4-a716-446655440000')   // 4
+const id = await uuidv5('example.com', NAMESPACE_DNS)
 ```
 
-### Parse & Stringify
+neo.uuid also exports `NAMESPACE_URL`, `NAMESPACE_OID`, and
+`NAMESPACE_X500`. Its v5 functions do not support buffer-output arguments.
+
+The `uuid` package accepts string or byte-array names. neo.uuid accepts only
+string names. Keep `uuid` for byte-array names unless a validated string
+conversion preserves the required bytes.
+
+## Migrate UUID v7 options
+
+Do not copy a `uuid` v7 options object to neo.uuid. The option names and state
+models differ.
+
+| `uuid` option | neo.uuid option | Migration |
+| --- | --- | --- |
+| `msecs` | `timestamp` | Rename the property. |
+| `random` | `randomBytes` | Supply exactly 10 bytes instead of 16 bytes. |
+| `rng` | None | Generate bytes before the call, or use the default secure source. |
+| `seq` | None | Use the monotonic state that the generator owns. |
+
+Use a private generator for controlled timestamps and random bytes:
 
 ```typescript
-// Before
-import { parse, stringify } from 'uuid'
+import { createUuidV7Generator } from '@lpm.dev/neo.uuid'
 
-const bytes = parse('550e8400-e29b-41d4-a716-446655440000')
-const uuid = stringify(bytes)
-
-// After — identical API
-import { parse, stringify } from '@lpm.dev/neo.uuid'
-
-const bytes = parse('550e8400-e29b-41d4-a716-446655440000')
-const uuid = stringify(bytes)
+const generate = createUuidV7Generator()
+const id = generate({
+  timestamp: 1705312800000,
+  randomBytes: new Uint8Array(10),
+})
 ```
 
-### Namespace Constants
+Calls to `uuidv7(options)` remain available through separate compatibility
+state. These calls cannot change the order of no-option `uuidv7()` calls.
+
+## Migrate validation
+
+Basic valid-input calls have the same function name.
+
+Before:
 
 ```typescript
-// Before
-import { v5 as uuidv5 } from 'uuid'
-uuidv5.DNS   // '6ba7b810-9dad-11d1-80b4-00c04fd430c8'
-uuidv5.URL   // '6ba7b811-9dad-11d1-80b4-00c04fd430c8'
+import { validate } from 'uuid'
 
-// After — standalone exports
-import { NAMESPACE_DNS, NAMESPACE_URL, NAMESPACE_OID, NAMESPACE_X500 } from '@lpm.dev/neo.uuid'
-NAMESPACE_DNS   // '6ba7b810-9dad-11d1-80b4-00c04fd430c8'
-NAMESPACE_URL   // '6ba7b811-9dad-11d1-80b4-00c04fd430c8'
+validate('550e8400-e29b-41d4-a716-446655440000')
 ```
 
-### NIL UUID
-
-```typescript
-// Before
-import { NIL } from 'uuid'
-
-// After — same
-import { NIL } from '@lpm.dev/neo.uuid'
-// Also available: MAX constant
-import { NIL, MAX } from '@lpm.dev/neo.uuid'
-```
-
-## New Features in neo.uuid
-
-### Timestamp Extraction (v7)
-
-```typescript
-import { uuidv7, extractTimestamp, extractTimestampMs } from '@lpm.dev/neo.uuid'
-
-const id = uuidv7()
-
-// Extract creation time
-const date = extractTimestamp(id)     // Date object
-const ms = extractTimestampMs(id)     // number (ms since epoch)
-
-// Great for debugging, auditing, sorting verification
-console.log(`Created at: ${date.toISOString()}`)
-```
-
-This is unique to neo.uuid — the uuid package doesn't offer timestamp extraction.
-
-### Version-Specific Validation
+After:
 
 ```typescript
 import { validate } from '@lpm.dev/neo.uuid'
 
-// Validate AND check version in one call
-validate(uuid, 4)   // true only if valid v4
-validate(uuid, 7)   // true only if valid v7
+validate('550e8400-e29b-41d4-a716-446655440000')
 ```
 
-## Not Included
+neo.uuid adds an optional version argument:
 
-neo.uuid intentionally excludes legacy and experimental versions:
+```typescript
+import { validate } from '@lpm.dev/neo.uuid'
 
-| uuid function | Status | Alternative |
-|---------------|--------|-------------|
-| `v1()` | Not included | Use `uuidv7()` — time-ordered without MAC address privacy concerns |
-| `v3()` | Not included | Use `uuidv5()` — same concept but SHA-1 instead of MD5 |
-| `v6()` | Not included | Use `uuidv7()` — v7 is the recommended time-ordered format per RFC 9562 |
+validate('550e8400-e29b-41d4-a716-446655440000', 4) // true
+```
 
-If you need v1 or v3 for backwards compatibility with existing IDs, keep the uuid package for those specific functions and use neo.uuid for new code.
+Both packages require a hyphenated UUID string. neo.uuid also reports NIL and
+MAX through version-field values `0` and `15`.
 
-## Migration Checklist
+The `uuid` TypeScript signature accepts `unknown`. The neo.uuid signature
+accepts `string`. Narrow unknown values before a neo.uuid validation call.
 
-- [ ] Replace `import { v4 as uuidv4 } from 'uuid'` with `import { uuidv4 } from '@lpm.dev/neo.uuid'`
-- [ ] Replace `import { v7 as uuidv7 } from 'uuid'` with `import { uuidv7 } from '@lpm.dev/neo.uuid'`
-- [ ] Replace `v5()` calls — add `await` or use `uuidv5Sync` (Node.js only)
-- [ ] Replace `uuidv5.DNS` / `uuidv5.URL` with `NAMESPACE_DNS` / `NAMESPACE_URL`
-- [ ] `validate` and `version` — no changes needed (same API)
-- [ ] `parse` and `stringify` — no changes needed (same API)
-- [ ] `NIL` — no changes needed (same API)
-- [ ] Remove `@types/uuid` from devDependencies (types are built-in)
-- [ ] Remove `uuid` from dependencies
-- [ ] Check if you use v1/v3 (not supported — see alternatives above)
+## Migrate version detection
 
-## Performance Comparison
+The return contract differs for invalid input:
 
-| Operation | uuid | neo.uuid | Difference |
-|-----------|------|----------|------------|
-| v4 | Baseline | 1.57x faster | Native crypto.randomUUID() |
-| v7 | Baseline | 0.17x (slower) | Stricter monotonic guarantees |
-| validate | Baseline | ~same | Both regex-based |
-| parse | Baseline | ~same | Both byte manipulation |
-| stringify | Baseline | ~same | Both lookup table |
+```typescript
+import { version as uuidVersion } from 'uuid'
+import { version as neoVersion } from '@lpm.dev/neo.uuid'
+
+uuidVersion('not-a-uuid') // throws TypeError
+neoVersion('not-a-uuid') // null
+```
+
+Valid versioned UUIDs return the same version number. neo.uuid returns `0` for
+NIL and `15` for MAX.
+
+## Migrate parsing and string conversion
+
+Valid-input calls use the same function names.
+
+Before:
+
+```typescript
+import { parse, stringify } from 'uuid'
+
+const bytes = parse('550e8400-e29b-41d4-a716-446655440000')
+const text = stringify(bytes)
+```
+
+After:
+
+```typescript
+import { parse, stringify } from '@lpm.dev/neo.uuid'
+
+const bytes = parse('550e8400-e29b-41d4-a716-446655440000')
+const text = stringify(bytes)
+```
+
+Do not depend on matching error classes or error text. neo.uuid requires
+hyphenated input and exactly 16 bytes for `stringify()`.
+
+The `uuid` stringify function accepts an offset into a larger array. neo.uuid
+does not accept an offset.
+
+## Migrate constants
+
+Before:
+
+```typescript
+import { MAX, NIL, v5 as uuidv5 } from 'uuid'
+
+uuidv5.DNS
+uuidv5.URL
+```
+
+After:
+
+```typescript
+import {
+  MAX,
+  NIL,
+  NAMESPACE_DNS,
+  NAMESPACE_URL,
+} from '@lpm.dev/neo.uuid'
+```
+
+## Keep unsupported generators
+
+Keep `uuid` for existing calls to these functions:
+
+| Function | Status in neo.uuid |
+| --- | --- |
+| `v1()` | Not implemented |
+| `v3()` | Not implemented |
+| `v6()` | Not implemented |
+| `v8()` | Not implemented |
+
+If timestamp disclosure is acceptable, use UUID v7 for new time-ordered
+identifiers. Do not change an established UUID version without a data migration.
+
+## Migration procedure
+
+1. Find every `uuid` import and record each used function.
+2. Keep `uuid` for versions that neo.uuid does not generate.
+3. Replace no-option v4 and v7 string calls.
+4. Replace v5 calls with `uuidv5Sync()` or awaited `uuidv5()` calls.
+5. Keep `uuid` for v5 byte-array names that have no validated conversion.
+6. Convert namespace constants to standalone exports.
+7. Rewrite every v7 options object.
+8. Narrow unknown values before `validate()` calls.
+9. Update invalid-input handling for `version()`.
+10. Remove buffer-output and stringify-offset calls, or keep `uuid` for them.
+11. Run the application tests.
+12. Remove `uuid` only after no imports remain.
+
+## Validate the migration
+
+Validate known UUID vectors and application-specific error paths. Also compare
+v5 output for every migrated namespace.
+
+Run the neo.uuid release validation in this repository:
+
+```sh
+lpm run release:check
+```

@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-check:
+    name: Release check (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [18, 26]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install LPM
+        env:
+          LPM_INSTALL_VERSION: v0.73.0
+        run: |
+          curl --fail --silent --show-error --location https://cli.lpm.dev/install --output "$RUNNER_TEMP/install-lpm.sh"
+          sh "$RUNNER_TEMP/install-lpm.sh"
+          echo "$HOME/.lpm/bin" >> "$GITHUB_PATH"
+          "$HOME/.lpm/bin/lpm" --version
+
+      - name: Install dependencies from lockfile
+        run: lpm ci --no-skills --no-editor-setup --no-security-summary
+
+      - name: Run release gate
+        run: lpm run release:check

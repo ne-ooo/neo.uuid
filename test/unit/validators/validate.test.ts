@@ -36,9 +36,25 @@ describe('validate', () => {
     it('should validate NIL UUID', () => {
       const uuid = '00000000-0000-0000-0000-000000000000'
 
-      // NIL has version 0 in the version field, which is not 1-8
-      // So it won't pass our regex that requires [1-8]
-      expect(validate(uuid)).toBe(false)
+      expect(validate(uuid)).toBe(true)
+      expect(validate(uuid, 0)).toBe(true)
+      expect(validate(uuid, 4)).toBe(false)
+    })
+
+    it('should validate MAX UUID', () => {
+      const uuid = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
+
+      expect(validate(uuid)).toBe(true)
+      expect(validate(uuid, 15)).toBe(true)
+      expect(validate(uuid, 8)).toBe(false)
+    })
+
+    it('should validate uppercase MAX with its special version value', () => {
+      const uuid = 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF'
+
+      expect(validate(uuid)).toBe(true)
+      expect(validate(uuid, 15)).toBe(true)
+      expect(validate(uuid, 8)).toBe(false)
     })
   })
 
@@ -123,10 +139,10 @@ describe('validate', () => {
       expect(validate(uuid)).toBe(false)
     })
 
-    it('should reject UUID with invalid version', () => {
-      // Version 0 and 9+ are not valid
+    it('should reject non-special UUIDs with invalid versions', () => {
       expect(validate('550e8400-e29b-01d4-a716-446655440000')).toBe(false) // v0
       expect(validate('550e8400-e29b-91d4-a716-446655440000')).toBe(false) // v9
+      expect(validate('ffffffff-ffff-ffff-bfff-ffffffffffff')).toBe(false) // v15
     })
 
     it('should reject UUID with invalid variant', () => {

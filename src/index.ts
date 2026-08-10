@@ -1,11 +1,10 @@
 /**
  * @lpm.dev/neo.uuid
  *
- * Zero-dependency UUID library
- * Modern, tree-shakeable alternative to uuid package
+ * Zero-dependency UUID v4, v5, and v7 library for Node.js and browsers
  *
  * Features:
- * - UUID v4 (random) using native crypto.randomUUID()
+ * - UUID v4 (random) using Web Crypto randomUUID()
  * - UUID v7 (time-ordered) with monotonic counter
  * - UUID v5 (deterministic) using SHA-1 namespace
  * - Validation and version detection
@@ -22,7 +21,7 @@ export type * from './types.js'
 
 // Export generators (tree-shakeable)
 export { uuidv4 } from './generators/v4.js'
-export { uuidv7 } from './generators/v7.js'
+export { createUuidV7Generator, uuidv7 } from './generators/v7.js'
 export { uuidv5, uuidv5Sync } from './generators/v5.js'
 
 // Export validators (tree-shakeable)

@@ -1,10 +1,12 @@
+import { runtimeCrypto } from '#runtime-crypto'
+
 /**
  * Generate UUID v4 (random)
  *
- * Uses native crypto.randomUUID() for maximum performance and security.
+ * Uses the randomUUID() function from the runtime Web Crypto implementation.
  * Generates a version 4 UUID with 122 bits of randomness.
  *
- * Requires Node.js 18+ or modern browsers with Web Crypto API support.
+ * Requires Node.js 18+ or a browser that provides crypto.randomUUID().
  *
  * @returns UUID v4 string (lowercase, hyphenated format)
  *
@@ -17,7 +19,5 @@
  * @see {@link https://datatracker.ietf.org/doc/html/rfc9562#section-5.4|RFC 9562 Section 5.4}
  */
 export function uuidv4(): string {
-  // Use native crypto.randomUUID() for best performance
-  // Available in Node.js 18+ and modern browsers
-  return crypto.randomUUID()
+  return runtimeCrypto.randomUUID()
 }

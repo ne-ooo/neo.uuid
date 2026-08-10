@@ -1,14 +1,16 @@
 /**
  * UUID version type
  *
- * Represents the different UUID versions defined in RFC 9562
+ * Represents the version values returned for RFC 9562 UUIDs. Values 0 and 15
+ * identify the special NIL and MAX forms; those forms are not versioned UUIDs.
  */
-export type UUIDVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+export type UUIDVersion = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 15
 
 /**
  * UUID v7 generation options
  *
- * Options for customizing UUID v7 generation behavior
+ * Options for customizing UUID v7 generation behavior. Prefer using these
+ * with `createUuidV7Generator()` so custom test state is isolated.
  */
 export interface V7Options {
   /**
@@ -28,7 +30,8 @@ export interface V7Options {
 /**
  * UUID v5 generation options
  *
- * Options for generating deterministic namespace-based UUIDs
+ * Standalone shape type for UUID v5 namespace data. The current `uuidv5()`
+ * and `uuidv5Sync()` functions accept the namespace as their second argument.
  */
 export interface V5Options {
   /**
@@ -41,13 +44,14 @@ export interface V5Options {
 /**
  * UUID validation result
  *
- * Detailed result from UUID validation
+ * Standalone shape type for detailed validation data. The current
+ * `validate()` function returns a boolean.
  */
 export interface ValidationResult {
   /** Whether the UUID is valid */
   valid: boolean
 
-  /** Detected UUID version (1-8) or null if invalid */
+  /** Detected version value (0-8 or 15) or null if invalid */
   version: UUIDVersion | null
 
   /** Detected UUID variant */

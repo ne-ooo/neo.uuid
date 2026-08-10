@@ -1,29 +1,33 @@
+import { runtimeCrypto } from '#runtime-crypto'
 import type { V7Options } from '../types.js'
-import { stringify } from '../parsers/stringify.js'
+import { unsafeStringify } from '../parsers/stringify.js'
 
-/**
- * Module-level state for monotonic counter
- * Ensures UUIDs generated in the same millisecond are ordered
- */
-let lastTimestamp = 0
-let lastRandomBytes = new Uint8Array(10)
+const MAX_V7_TIMESTAMP = 0xffffffffffff
+
+interface V7State {
+  lastTimestamp: number
+  randomBytes: Uint8Array
+  uuidBytes: Uint8Array
+}
 
 /**
  * Generate UUID v7 (time-ordered)
  *
  * Generates a version 7 UUID with:
  * - 48-bit Unix timestamp (millisecond precision)
- * - 74 bits of randomness (with monotonic counter for same-ms UUIDs)
+ * - A 74-bit field that starts with random or caller-supplied data
  *
- * UUIDs are lexicographically sortable, making them ideal for:
- * - Database primary keys (better B-tree index performance)
- * - Distributed systems requiring time-ordered IDs
- * - Event sourcing and audit logs
+ * The generator increments the 74-bit field for UUIDs in the same logical
+ * millisecond. This operation preserves strict lexicographic order.
  *
- * Guarantees monotonic ordering within the same millisecond through
- * an internal counter that increments for each UUID generated.
+ * The order guarantee applies to one generator in one JavaScript realm. If
+ * the clock moves backward, the generator keeps its last logical timestamp.
  *
- * @param options - Optional generation options (mainly for testing)
+ * Calls without options use the package generator. Calls with options use a
+ * separate compatibility state so test timestamps and entropy cannot change
+ * no-option ordering. Prefer {@link createUuidV7Generator} for isolated tests.
+ *
+ * @param options - Optional generation options (mainly for compatibility)
  * @returns UUID v7 string (lowercase, hyphenated format)
  *
  * @example
@@ -40,54 +44,184 @@ let lastRandomBytes = new Uint8Array(10)
  * @see {@link https://datatracker.ietf.org/doc/html/rfc9562#section-5.7|RFC 9562 Section 5.7}
  */
 export function uuidv7(options?: V7Options): string {
-  const timestamp = options?.timestamp ?? Date.now()
+  return options === undefined
+    ? generateV7(defaultState)
+    : compatibilityOptionsGenerator(options)
+}
 
-  // Handle monotonicity based on timestamp comparison
-  if (timestamp > lastTimestamp) {
-    // New millisecond: generate fresh random bytes
-    if (options?.randomBytes) {
-      lastRandomBytes.set(options.randomBytes)
-    } else {
-      crypto.getRandomValues(lastRandomBytes)
-    }
-    lastTimestamp = timestamp
-  } else if (timestamp === lastTimestamp) {
-    // Same millisecond: increment counter in random bytes
-    incrementCounter(lastRandomBytes)
-  } else {
-    // Clock rollback detected: use new random bytes for safety
-    if (options?.randomBytes) {
-      lastRandomBytes.set(options.randomBytes)
-    } else {
-      crypto.getRandomValues(lastRandomBytes)
-    }
-    lastTimestamp = timestamp
+/**
+ * Create an isolated UUID v7 generator.
+ *
+ * The returned function owns its monotonic state. Use this factory when tests,
+ * simulations, or import jobs need custom timestamps or random bytes without
+ * changing either package-level generator state.
+ *
+ * @returns An isolated UUID v7 generator
+ *
+ * @example
+ * ```ts
+ * const generate = createUuidV7Generator()
+ * const id = generate({
+ *   timestamp: 1705312800000,
+ *   randomBytes: new Uint8Array(10),
+ * })
+ * ```
+ */
+export function createUuidV7Generator(): (options?: V7Options) => string {
+  const state = createV7State()
+
+  return (options?: V7Options): string => generateV7(state, options)
+}
+
+const defaultState = createV7State()
+const compatibilityOptionsGenerator = createUuidV7Generator()
+
+function generateV7(state: V7State, options?: V7Options): string {
+  // The overwhelmingly common production path has no caller-controlled data,
+  // so Date.now() is already guaranteed to produce a valid integer timestamp.
+  // Keep the runtime checks on the custom-options path where they are needed.
+  if (options === undefined) {
+    return generateV7WithValues(state, Date.now())
   }
 
-  return buildV7UUID(timestamp, lastRandomBytes)
+  validateOptions(options)
+  const timestamp = options.timestamp ?? Date.now()
+  validateTimestamp(timestamp)
+  validateRandomBytes(options.randomBytes)
+
+  return generateV7WithValues(state, timestamp, options.randomBytes)
+}
+
+function generateV7WithValues(
+  state: V7State,
+  timestamp: number,
+  randomBytes?: Uint8Array
+): string {
+  if (timestamp > state.lastTimestamp) {
+    state.lastTimestamp = timestamp
+    seedRandomBytes(state.randomBytes, randomBytes)
+  } else if (!incrementCounter(state.randomBytes)) {
+    // The 74-bit sequence is exhausted. Move the logical clock forward so the
+    // next UUID remains strictly greater than the previous UUID.
+    if (state.lastTimestamp >= MAX_V7_TIMESTAMP) {
+      setCounterToMax(state.randomBytes)
+      throw new RangeError('UUID v7 timestamp and sequence have overflowed')
+    }
+
+    state.lastTimestamp += 1
+    seedRandomBytes(state.randomBytes, randomBytes)
+  }
+
+  return buildV7UUID(
+    state.lastTimestamp,
+    state.randomBytes,
+    state.uuidBytes
+  )
+}
+
+function createV7State(): V7State {
+  return {
+    lastTimestamp: -1,
+    randomBytes: new Uint8Array(10),
+    uuidBytes: new Uint8Array(16),
+  }
 }
 
 /**
  * Increment the monotonic counter in random bytes
  *
- * Increments the last 62 bits (rand_b portion) as a big-endian counter.
- * This ensures UUIDs generated in the same millisecond are strictly ordered.
+ * Increments the 74 visible random bits as a big-endian counter. Version and
+ * variant bits are not stored in this array, so the counter must explicitly
+ * skip the two masked high-bit regions.
  *
  * @param bytes - Random bytes array to increment (modified in place)
  */
-function incrementCounter(bytes: Uint8Array): void {
-  // Increment from right to left (big-endian)
-  // Start from the end and work backwards
-  for (let i = bytes.length - 1; i >= 0; i--) {
-    const incremented = bytes[i]! + 1
-    bytes[i] = incremented & 0xff
-
-    // If no overflow, we're done
-    if (incremented <= 0xff) {
-      break
+function incrementCounter(bytes: Uint8Array): boolean {
+  // rand_b low 56 bits
+  for (let i = 9; i >= 3; i--) {
+    if (bytes[i]! < 0xff) {
+      bytes[i] = bytes[i]! + 1
+      return true
     }
-    // Otherwise, continue to next byte (carrying the 1)
+    bytes[i] = 0
   }
+
+  // rand_b high 6 bits (the upper 2 bits are occupied by the UUID variant)
+  if (bytes[2]! < 0x3f) {
+    bytes[2] = bytes[2]! + 1
+    return true
+  }
+  bytes[2] = 0
+
+  // rand_a low 8 bits
+  if (bytes[1]! < 0xff) {
+    bytes[1] = bytes[1]! + 1
+    return true
+  }
+  bytes[1] = 0
+
+  // rand_a high 4 bits (the upper 4 bits are occupied by the UUID version)
+  if (bytes[0]! < 0x0f) {
+    bytes[0] = bytes[0]! + 1
+    return true
+  }
+  bytes[0] = 0
+
+  return false
+}
+
+function seedRandomBytes(
+  target: Uint8Array,
+  suppliedBytes?: Uint8Array
+): void {
+  if (suppliedBytes) {
+    target.set(suppliedBytes)
+  } else {
+    runtimeCrypto.getRandomValues(target)
+  }
+
+  // Store only the 74 bits that are actually emitted into the UUID.
+  target[0] = target[0]! & 0x0f
+  target[2] = target[2]! & 0x3f
+}
+
+function validateTimestamp(timestamp: number): void {
+  if (
+    !Number.isInteger(timestamp) ||
+    timestamp < 0 ||
+    timestamp > MAX_V7_TIMESTAMP
+  ) {
+    throw new RangeError(
+      `UUID v7 timestamp must be an integer between 0 and ${MAX_V7_TIMESTAMP}`
+    )
+  }
+}
+
+function validateRandomBytes(randomBytes?: Uint8Array): void {
+  if (randomBytes !== undefined && !(randomBytes instanceof Uint8Array)) {
+    throw new TypeError('UUID v7 randomBytes must be a Uint8Array')
+  }
+
+  if (randomBytes !== undefined && randomBytes.length !== 10) {
+    throw new RangeError(
+      `UUID v7 randomBytes must be exactly 10 bytes, got ${randomBytes.length}`
+    )
+  }
+}
+
+function validateOptions(options?: V7Options): void {
+  if (
+    options !== undefined &&
+    (options === null || typeof options !== 'object' || Array.isArray(options))
+  ) {
+    throw new TypeError('UUID v7 options must be an object')
+  }
+}
+
+function setCounterToMax(bytes: Uint8Array): void {
+  bytes.fill(0xff)
+  bytes[0] = 0x0f
+  bytes[2] = 0x3f
 }
 
 /**
@@ -104,9 +238,11 @@ function incrementCounter(bytes: Uint8Array): void {
  * @param randomBytes - 10 bytes of random data
  * @returns UUID v7 string
  */
-function buildV7UUID(timestamp: number, randomBytes: Uint8Array): string {
-  const bytes = new Uint8Array(16)
-
+function buildV7UUID(
+  timestamp: number,
+  randomBytes: Uint8Array,
+  bytes: Uint8Array
+): string {
   // 48-bit timestamp (big-endian)
   // Split timestamp into 6 bytes
   bytes[0] = Math.floor(timestamp / 0x10000000000) & 0xff
@@ -123,8 +259,15 @@ function buildV7UUID(timestamp: number, randomBytes: Uint8Array): string {
   // Variant (2 bits = 10 for RFC 4122) + rand_b (62 bits)
   bytes[8] = 0x80 | (randomBytes[2]! & 0x3f)
 
-  // Remaining rand_b bytes
-  bytes.set(randomBytes.slice(3, 10), 9)
+  // Remaining rand_b bytes. Direct assignments avoid allocating a temporary
+  // slice for every UUID.
+  bytes[9] = randomBytes[3]!
+  bytes[10] = randomBytes[4]!
+  bytes[11] = randomBytes[5]!
+  bytes[12] = randomBytes[6]!
+  bytes[13] = randomBytes[7]!
+  bytes[14] = randomBytes[8]!
+  bytes[15] = randomBytes[9]!
 
-  return stringify(bytes)
+  return unsafeStringify(bytes)
 }
