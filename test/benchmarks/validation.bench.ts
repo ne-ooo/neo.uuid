@@ -3,6 +3,9 @@ import { validate as uuidPackageValidate, version as uuidPackageVersion } from '
 import { uuidv4, uuidv7, validate, version } from '../../src/index.js'
 import { benchmark } from './options.js'
 
+export let validationResult = false
+export let detectedVersion: number | null = null
+
 describe('UUID Validation Performance', () => {
   const validV4 = uuidv4()
   const validV7 = uuidv7()
@@ -10,55 +13,55 @@ describe('UUID Validation Performance', () => {
 
   describe('Format Validation', () => {
     benchmark('neo.uuid - validate v4', () => {
-      validate(validV4)
+      validationResult = validate(validV4)
     })
 
     benchmark('uuid package - validate v4', () => {
-      uuidPackageValidate(validV4)
+      validationResult = uuidPackageValidate(validV4)
     })
 
     benchmark('neo.uuid - validate v7', () => {
-      validate(validV7)
+      validationResult = validate(validV7)
     })
 
     benchmark('uuid package - validate v7', () => {
-      uuidPackageValidate(validV7)
+      validationResult = uuidPackageValidate(validV7)
     })
 
     benchmark('neo.uuid - validate invalid', () => {
-      validate(invalidUuid)
+      validationResult = validate(invalidUuid)
     })
 
     benchmark('uuid package - validate invalid', () => {
-      uuidPackageValidate(invalidUuid)
+      validationResult = uuidPackageValidate(invalidUuid)
     })
   })
 
   describe('Version Validation', () => {
     benchmark('neo.uuid - validate(uuid, 4)', () => {
-      validate(validV4, 4)
+      validationResult = validate(validV4, 4)
     })
 
     benchmark('neo.uuid - validate(uuid, 7)', () => {
-      validate(validV7, 7)
+      validationResult = validate(validV7, 7)
     })
   })
 
   describe('Version Detection', () => {
     benchmark('neo.uuid - version(v4)', () => {
-      version(validV4)
+      detectedVersion = version(validV4)
     })
 
     benchmark('uuid package - version(v4)', () => {
-      uuidPackageVersion(validV4)
+      detectedVersion = uuidPackageVersion(validV4)
     })
 
     benchmark('neo.uuid - version(v7)', () => {
-      version(validV7)
+      detectedVersion = version(validV7)
     })
 
     benchmark('uuid package - version(v7)', () => {
-      uuidPackageVersion(validV7)
+      detectedVersion = uuidPackageVersion(validV7)
     })
   })
 
@@ -66,19 +69,27 @@ describe('UUID Validation Performance', () => {
     const uuids = Array.from({ length: 1000 }, () => uuidv4())
 
     benchmark('neo.uuid - validate 1000 UUIDs', () => {
-      uuids.forEach((uuid) => validate(uuid))
+      uuids.forEach((uuid) => {
+        validationResult = validate(uuid)
+      })
     })
 
     benchmark('uuid package - validate 1000 UUIDs', () => {
-      uuids.forEach((uuid) => uuidPackageValidate(uuid))
+      uuids.forEach((uuid) => {
+        validationResult = uuidPackageValidate(uuid)
+      })
     })
 
     benchmark('neo.uuid - version detect 1000 UUIDs', () => {
-      uuids.forEach((uuid) => version(uuid))
+      uuids.forEach((uuid) => {
+        detectedVersion = version(uuid)
+      })
     })
 
     benchmark('uuid package - version detect 1000 UUIDs', () => {
-      uuids.forEach((uuid) => uuidPackageVersion(uuid))
+      uuids.forEach((uuid) => {
+        detectedVersion = uuidPackageVersion(uuid)
+      })
     })
   })
 })

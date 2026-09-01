@@ -1,4 +1,5 @@
 import { validate } from '../validators/validate.js'
+import { hexByte } from '../utils/hex.js'
 
 /**
  * Extract timestamp from UUID v7 as Date
@@ -66,7 +67,11 @@ export function extractTimestampMs(uuid: string): number | null {
   }
 
   return (
-    parseInt(uuid.slice(0, 8), 16) * 0x10000 +
-    parseInt(uuid.slice(9, 13), 16)
+    hexByte(uuid, 0) * 0x10000000000 +
+    hexByte(uuid, 2) * 0x100000000 +
+    hexByte(uuid, 4) * 0x1000000 +
+    hexByte(uuid, 6) * 0x10000 +
+    hexByte(uuid, 9) * 0x100 +
+    hexByte(uuid, 11)
   )
 }

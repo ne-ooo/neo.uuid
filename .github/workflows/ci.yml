@@ -34,8 +34,11 @@ jobs:
       - name: Install LPM
         env:
           LPM_INSTALL_VERSION: v0.73.0
+          LPM_INSTALL_COMMIT: 0fcaf264a7de59894b609be280900ac10a8fe534
+          LPM_INSTALL_SHA256: f25e9dfc297af3220f6b77f5284a19512ebb4df600cc39d2d2b1f5955c5aff68
         run: |
-          curl --fail --silent --show-error --location https://cli.lpm.dev/install --output "$RUNNER_TEMP/install-lpm.sh"
+          curl --fail --silent --show-error --location "https://raw.githubusercontent.com/lpm-dev/rust-client/$LPM_INSTALL_COMMIT/install.sh" --output "$RUNNER_TEMP/install-lpm.sh"
+          echo "$LPM_INSTALL_SHA256  $RUNNER_TEMP/install-lpm.sh" | sha256sum --check --strict
           sh "$RUNNER_TEMP/install-lpm.sh"
           echo "$HOME/.lpm/bin" >> "$GITHUB_PATH"
           "$HOME/.lpm/bin/lpm" --version

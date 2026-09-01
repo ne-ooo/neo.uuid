@@ -17,6 +17,8 @@ const browserBundle = await readFile(
 
 assert.equal(packageJson.exports['.'].browser, './dist/index.browser.js')
 assert.equal(packageJson.browser, './dist/index.browser.js')
+assert.ok(packageJson.files.includes('.lpm/skills'))
+assert.ok(!packageJson.files.includes('.lpm'))
 assert.doesNotMatch(
   browserBundle,
   /node:crypto|from ['"]crypto['"]|require\(['"]crypto['"]\)/
@@ -26,11 +28,11 @@ assert.equal(esm.uuidv5Sync('example.com', esm.NAMESPACE_DNS), expected)
 assert.equal(cjs.uuidv5Sync('example.com', cjs.NAMESPACE_DNS), expected)
 assert.throws(
   () => esm.uuidv5Sync('test', 'not-a-uuid'),
-  /Invalid UUID: not-a-uuid/
+  { message: 'Invalid UUID' }
 )
 assert.throws(
   () => cjs.uuidv5Sync('test', 'not-a-uuid'),
-  /Invalid UUID: not-a-uuid/
+  { message: 'Invalid UUID' }
 )
 
 for (const api of [esm, cjs]) {

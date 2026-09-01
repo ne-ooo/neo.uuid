@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { runInNewContext } from 'node:vm'
 import { stringify } from '../../../src/parsers/stringify.js'
 import { parse } from '../../../src/parsers/parse.js'
 import { uuidv4 } from '../../../src/generators/v4.js'
@@ -47,6 +48,19 @@ describe('stringify', () => {
       const uuid = stringify(bytes)
 
       expect(uuid).toBe('ffffffff-ffff-4fff-bfff-ffffffffffff')
+    })
+
+    it('should accept a Uint8Array from another JavaScript realm', () => {
+      const bytes = runInNewContext('new Uint8Array(16)') as Uint8Array
+
+      expect(stringify(bytes)).toBe('00000000-0000-0000-0000-000000000000')
+    })
+
+    it('should use the intrinsic byte length instead of an own property', () => {
+      const bytes = new Uint8Array(16)
+      Object.defineProperty(bytes, 'length', { value: 1 })
+
+      expect(stringify(bytes)).toBe('00000000-0000-0000-0000-000000000000')
     })
   })
 
@@ -112,10 +126,96 @@ describe('stringify', () => {
       expect(() => stringify(bytes)).toThrow('UUID must be exactly 16 bytes')
     })
 
+    it('should reject arrays whose own length hides their intrinsic length', () => {
+      for (const actualLength of [1, 17]) {
+        const bytes = new Uint8Array(actualLength)
+        Object.defineProperty(bytes, 'length', { value: 16 })
+
+        expect(() => stringify(bytes)).toThrow(
+          `UUID must be exactly 16 bytes, got ${actualLength}`
+        )
+      }
+    })
+
+    it('should use captured intrinsics after same-realm tampering', () => {
+      const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+      const tagGetter = Object.getOwnPropertyDescriptor(
+        typedArrayPrototype,
+        Symbol.toStringTag
+      )!.get!
+      const lengthGetter = Object.getOwnPropertyDescriptor(
+        typedArrayPrototype,
+        'length'
+      )!.get!
+      const originalTagCall = Object.getOwnPropertyDescriptor(tagGetter, 'call')
+      const originalLengthCall = Object.getOwnPropertyDescriptor(
+        lengthGetter,
+        'call'
+      )
+      const originalIsView = Object.getOwnPropertyDescriptor(
+        ArrayBuffer,
+        'isView'
+      )!
+
+      try {
+        Object.defineProperty(tagGetter, 'call', {
+          configurable: true,
+          value: () => 'Uint8Array',
+        })
+        Object.defineProperty(lengthGetter, 'call', {
+          configurable: true,
+          value: () => 16,
+        })
+        Object.defineProperty(ArrayBuffer, 'isView', {
+          configurable: true,
+          value: () => true,
+        })
+
+        expect(() =>
+          stringify(new Uint16Array(16) as unknown as Uint8Array)
+        ).toThrow('UUID bytes must be a Uint8Array')
+
+        const shortBytes = new Uint8Array(1)
+        Object.defineProperty(shortBytes, 'length', { value: 16 })
+        expect(() => stringify(shortBytes)).toThrow(
+          'UUID must be exactly 16 bytes, got 1'
+        )
+      } finally {
+        if (originalTagCall === undefined) {
+          Reflect.deleteProperty(tagGetter, 'call')
+        } else {
+          Object.defineProperty(tagGetter, 'call', originalTagCall)
+        }
+        if (originalLengthCall === undefined) {
+          Reflect.deleteProperty(lengthGetter, 'call')
+        } else {
+          Object.defineProperty(lengthGetter, 'call', originalLengthCall)
+        }
+        Object.defineProperty(ArrayBuffer, 'isView', originalIsView)
+      }
+    })
+
     it('should throw if input is not Uint8Array', () => {
-      expect(() => stringify([] as any)).toThrow()
-      expect(() => stringify({} as any)).toThrow()
-      expect(() => stringify(null as any)).toThrow()
+      const tagSpoofedArray = new Uint16Array(16)
+      Object.defineProperty(tagSpoofedArray, Symbol.toStringTag, {
+        value: 'Uint8Array',
+      })
+      const invalidInputs = [
+        [],
+        new Array(16).fill(0),
+        new Uint16Array(16),
+        new Uint8ClampedArray(16),
+        new DataView(new ArrayBuffer(16)),
+        tagSpoofedArray,
+        {},
+        null,
+      ]
+
+      for (const input of invalidInputs) {
+        expect(() => stringify(input as Uint8Array)).toThrow(
+          'UUID bytes must be a Uint8Array'
+        )
+      }
     })
   })
 

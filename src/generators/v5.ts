@@ -1,6 +1,7 @@
 import { runtimeCrypto } from '#runtime-crypto'
 import { parse } from '../parsers/parse.js'
 import { unsafeStringify } from '../parsers/stringify.js'
+import { isUint8Array, uint8ArrayLength } from '../utils/bytes.js'
 import { sha1 } from '../utils/sha1.js'
 
 const textEncoder = new TextEncoder()
@@ -134,13 +135,14 @@ function getNamespaceBytes(namespace: string | Uint8Array): Uint8Array {
     }
   }
 
-  if (!(bytes instanceof Uint8Array)) {
+  if (!isUint8Array(bytes)) {
     throw new TypeError('UUID v5 namespace must be a UUID string or Uint8Array')
   }
 
-  if (bytes.length !== 16) {
+  const byteLength = uint8ArrayLength(bytes)
+  if (byteLength !== 16) {
     throw new RangeError(
-      `UUID v5 namespace must be exactly 16 bytes, got ${bytes.length}`
+      `UUID v5 namespace must be exactly 16 bytes, got ${byteLength}`
     )
   }
 
@@ -151,6 +153,10 @@ function encodeHashInput(
   name: string,
   namespace: string | Uint8Array
 ): Uint8Array<ArrayBuffer> {
+  if (typeof name !== 'string') {
+    throw new TypeError('UUID v5 name must be a string')
+  }
+
   const namespaceBytes = getNamespaceBytes(namespace)
   const nameBytes = textEncoder.encode(name)
   const combined = new Uint8Array(16 + nameBytes.length)

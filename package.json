@@ -21,7 +21,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    ".lpm",
+    ".lpm/skills",
     "README.md",
     "BENCHMARKS.md",
     "CHANGELOG.md",

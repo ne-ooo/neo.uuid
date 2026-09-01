@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { runInNewContext } from 'node:vm'
 import { uuidv5, uuidv5Sync } from '../../../src/generators/v5.js'
 import {
   MAX,
@@ -142,6 +143,19 @@ describe('uuidv5', () => {
 
       expect(uuid1).toBe(uuid2)
     })
+
+    it('should reject non-string names instead of coercing them', async () => {
+      const invalidNames = [undefined, null, 1, [], {}]
+
+      for (const name of invalidNames) {
+        expect(() =>
+          uuidv5Sync(name as unknown as string, NAMESPACE_DNS)
+        ).toThrow('UUID v5 name must be a string')
+        await expect(
+          uuidv5(name as unknown as string, NAMESPACE_DNS)
+        ).rejects.toThrow('UUID v5 name must be a string')
+      }
+    })
   })
 
   describe('namespace as bytes', () => {
@@ -155,6 +169,22 @@ describe('uuidv5', () => {
       const uuid = await uuidv5('example.com', namespaceBytes)
 
       expect(uuid[14]).toBe('5')
+    })
+
+    it('should accept a namespace Uint8Array from another realm', async () => {
+      const namespaceBytes = runInNewContext(`
+        new Uint8Array([
+          0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1,
+          0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8
+        ])
+      `) as Uint8Array
+
+      expect(uuidv5Sync('example.com', namespaceBytes)).toBe(
+        'cfbff0d1-9375-5685-968c-48ce8b15ae17'
+      )
+      await expect(uuidv5('example.com', namespaceBytes)).resolves.toBe(
+        'cfbff0d1-9375-5685-968c-48ce8b15ae17'
+      )
     })
 
     it('should produce same result with bytes or string namespace', async () => {
@@ -184,6 +214,20 @@ describe('uuidv5', () => {
       for (const length of [0, 1, 15, 17]) {
         await expect(uuidv5('test', new Uint8Array(length))).rejects.toThrow(
           `namespace must be exactly 16 bytes, got ${length}`
+        )
+      }
+    })
+
+    it('should reject namespaces with a shadowed length property', async () => {
+      for (const actualLength of [1, 17]) {
+        const namespace = new Uint8Array(actualLength)
+        Object.defineProperty(namespace, 'length', { value: 16 })
+
+        expect(() => uuidv5Sync('test', namespace)).toThrow(
+          `namespace must be exactly 16 bytes, got ${actualLength}`
+        )
+        await expect(uuidv5('test', namespace)).rejects.toThrow(
+          `namespace must be exactly 16 bytes, got ${actualLength}`
         )
       }
     })
@@ -248,7 +292,7 @@ describe('uuidv5Sync', () => {
 
     it('should preserve namespace validation errors', () => {
       expect(() => uuidv5Sync('test', 'not-a-uuid')).toThrow(
-        'Invalid UUID: not-a-uuid'
+        /^Invalid UUID$/
       )
     })
 

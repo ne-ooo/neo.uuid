@@ -1,4 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { runInNewContext } from 'node:vm'
 import { createUuidV7Generator } from '../../../src/generators/v7.js'
 
 let generate: ReturnType<typeof createUuidV7Generator>
@@ -280,6 +281,30 @@ describe('uuidv7', () => {
       expect(uuid1 < uuid2).toBe(true)
     })
 
+    it('should accept random bytes from another JavaScript realm', () => {
+      const randomBytes = runInNewContext('new Uint8Array(10)') as Uint8Array
+
+      expect(generate({ timestamp: 0, randomBytes })).toBe(
+        '00000000-0000-7000-8000-000000000000'
+      )
+    })
+
+    it('should read the randomBytes option only once', () => {
+      let reads = 0
+      const options = {
+        timestamp: 1,
+        get randomBytes(): Uint8Array {
+          reads += 1
+          return reads === 1 ? new Uint8Array(10) : new Uint8Array(1)
+        },
+      }
+
+      expect(generate(options)).toBe(
+        '00000000-0001-7000-8000-000000000000'
+      )
+      expect(reads).toBe(1)
+    })
+
     it('should use custom timestamp', () => {
       const timestamp = Date.parse('2025-01-15T12:00:00.000Z')
       const uuid = generate({ timestamp })
@@ -310,6 +335,17 @@ describe('uuidv7', () => {
       expect(() => generate([] as unknown as undefined)).toThrow(
         'options must be an object'
       )
+    })
+
+    it('should reject random bytes with a shadowed length property', () => {
+      for (const actualLength of [1, 11]) {
+        const randomBytes = new Uint8Array(actualLength)
+        Object.defineProperty(randomBytes, 'length', { value: 10 })
+
+        expect(() => generate({ timestamp: 1, randomBytes })).toThrow(
+          `randomBytes must be exactly 10 bytes, got ${actualLength}`
+        )
+      }
     })
 
     it('should isolate option-driven state from the production singleton', async () => {

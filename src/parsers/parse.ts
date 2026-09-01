@@ -1,4 +1,5 @@
 import { validate } from '../validators/validate.js'
+import { hexByte } from '../utils/hex.js'
 
 /**
  * Parse UUID string to Uint8Array (16 bytes)
@@ -21,7 +22,7 @@ import { validate } from '../validators/validate.js'
 export function parse(uuid: string): Uint8Array {
   // Validate UUID format first
   if (!validate(uuid)) {
-    throw new Error(`Invalid UUID: ${uuid}`)
+    throw new Error('Invalid UUID')
   }
 
   // Validation guarantees every non-hyphen character is hexadecimal. Decode
@@ -44,15 +45,4 @@ export function parse(uuid: string): Uint8Array {
     hexByte(uuid, 32),
     hexByte(uuid, 34)
   )
-}
-
-function hexByte(value: string, offset: number): number {
-  return (
-    (hexNibble(value.charCodeAt(offset)) << 4) |
-    hexNibble(value.charCodeAt(offset + 1))
-  )
-}
-
-function hexNibble(code: number): number {
-  return code <= 0x39 ? code - 0x30 : (code | 0x20) - 0x57
 }

@@ -1,3 +1,5 @@
+import { isUint8Array, uint8ArrayLength } from '../utils/bytes.js'
+
 /**
  * Pre-computed lookup table for byte to hex conversion
  * Initialized once at module load for optimal performance
@@ -32,8 +34,13 @@ for (let i = 0; i < 256; ++i) {
  * @see {@link parse} for the inverse operation
  */
 export function stringify(bytes: Uint8Array): string {
-  if (bytes.length !== 16) {
-    throw new Error(`UUID must be exactly 16 bytes, got ${bytes.length}`)
+  if (!isUint8Array(bytes)) {
+    throw new TypeError('UUID bytes must be a Uint8Array')
+  }
+
+  const byteLength = uint8ArrayLength(bytes)
+  if (byteLength !== 16) {
+    throw new Error(`UUID must be exactly 16 bytes, got ${byteLength}`)
   }
 
   return unsafeStringify(bytes)

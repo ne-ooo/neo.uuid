@@ -1,6 +1,7 @@
 import { runtimeCrypto } from '#runtime-crypto'
 import type { V7Options } from '../types.js'
 import { unsafeStringify } from '../parsers/stringify.js'
+import { isUint8Array, uint8ArrayLength } from '../utils/bytes.js'
 
 const MAX_V7_TIMESTAMP = 0xffffffffffff
 
@@ -86,10 +87,11 @@ function generateV7(state: V7State, options?: V7Options): string {
 
   validateOptions(options)
   const timestamp = options.timestamp ?? Date.now()
+  const randomBytes = options.randomBytes
   validateTimestamp(timestamp)
-  validateRandomBytes(options.randomBytes)
+  validateRandomBytes(randomBytes)
 
-  return generateV7WithValues(state, timestamp, options.randomBytes)
+  return generateV7WithValues(state, timestamp, randomBytes)
 }
 
 function generateV7WithValues(
@@ -198,13 +200,18 @@ function validateTimestamp(timestamp: number): void {
 }
 
 function validateRandomBytes(randomBytes?: Uint8Array): void {
-  if (randomBytes !== undefined && !(randomBytes instanceof Uint8Array)) {
+  if (randomBytes !== undefined && !isUint8Array(randomBytes)) {
     throw new TypeError('UUID v7 randomBytes must be a Uint8Array')
   }
 
-  if (randomBytes !== undefined && randomBytes.length !== 10) {
+  if (randomBytes === undefined) {
+    return
+  }
+
+  const byteLength = uint8ArrayLength(randomBytes)
+  if (byteLength !== 10) {
     throw new RangeError(
-      `UUID v7 randomBytes must be exactly 10 bytes, got ${randomBytes.length}`
+      `UUID v7 randomBytes must be exactly 10 bytes, got ${byteLength}`
     )
   }
 }

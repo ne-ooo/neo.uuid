@@ -74,6 +74,10 @@ describe('parse', () => {
       expect(() => parse('not-a-uuid')).toThrow('Invalid UUID')
     })
 
+    it('should not retain invalid input in the error message', () => {
+      expect(() => parse('sensitive-invalid-value')).toThrow(/^Invalid UUID$/)
+    })
+
     it('should throw on UUID without hyphens', () => {
       const uuid = '550e8400e29b41d4a716446655440000'
 

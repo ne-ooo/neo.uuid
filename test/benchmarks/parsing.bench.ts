@@ -3,6 +3,11 @@ import { parse as uuidPackageParse, stringify as uuidPackageStringify } from 'uu
 import { uuidv4, uuidv7, parse, stringify, extractTimestamp, extractTimestampMs } from '../../src/index.js'
 import { benchmark } from './options.js'
 
+export let parsedBytes: Uint8Array<ArrayBufferLike> = new Uint8Array(0)
+export let stringifiedUuid = ''
+export let extractedDate: Date | null = null
+export let extractedMilliseconds: number | null = null
+
 describe('UUID Parsing Performance', () => {
   const testUuidV4 = uuidv4()
   const testUuidV7 = uuidv7()
@@ -10,51 +15,51 @@ describe('UUID Parsing Performance', () => {
 
   describe('Parse (String to Bytes)', () => {
     benchmark('neo.uuid - parse v4', () => {
-      parse(testUuidV4)
+      parsedBytes = parse(testUuidV4)
     })
 
     benchmark('uuid package - parse v4', () => {
-      uuidPackageParse(testUuidV4)
+      parsedBytes = uuidPackageParse(testUuidV4)
     })
 
     benchmark('neo.uuid - parse v7', () => {
-      parse(testUuidV7)
+      parsedBytes = parse(testUuidV7)
     })
 
     benchmark('uuid package - parse v7', () => {
-      uuidPackageParse(testUuidV7)
+      parsedBytes = uuidPackageParse(testUuidV7)
     })
   })
 
   describe('Stringify (Bytes to String)', () => {
     benchmark('neo.uuid - stringify', () => {
-      stringify(testBytes)
+      stringifiedUuid = stringify(testBytes)
     })
 
     benchmark('uuid package - stringify', () => {
-      uuidPackageStringify(testBytes)
+      stringifiedUuid = uuidPackageStringify(testBytes)
     })
   })
 
   describe('Roundtrip (Parse + Stringify)', () => {
     benchmark('neo.uuid - parse + stringify', () => {
       const bytes = parse(testUuidV4)
-      stringify(bytes)
+      stringifiedUuid = stringify(bytes)
     })
 
     benchmark('uuid package - parse + stringify', () => {
       const bytes = uuidPackageParse(testUuidV4)
-      uuidPackageStringify(bytes)
+      stringifiedUuid = uuidPackageStringify(bytes)
     })
   })
 
   describe('Timestamp Extraction (v7 only)', () => {
     benchmark('neo.uuid - extractTimestamp()', () => {
-      extractTimestamp(testUuidV7)
+      extractedDate = extractTimestamp(testUuidV7)
     })
 
     benchmark('neo.uuid - extractTimestampMs()', () => {
-      extractTimestampMs(testUuidV7)
+      extractedMilliseconds = extractTimestampMs(testUuidV7)
     })
   })
 
@@ -62,21 +67,29 @@ describe('UUID Parsing Performance', () => {
     const uuids = Array.from({ length: 1000 }, () => uuidv4())
 
     benchmark('neo.uuid - parse 1000 UUIDs', () => {
-      uuids.forEach((uuid) => parse(uuid))
+      uuids.forEach((uuid) => {
+        parsedBytes = parse(uuid)
+      })
     })
 
     benchmark('uuid package - parse 1000 UUIDs', () => {
-      uuids.forEach((uuid) => uuidPackageParse(uuid))
+      uuids.forEach((uuid) => {
+        parsedBytes = uuidPackageParse(uuid)
+      })
     })
 
     const bytesArray = uuids.map((uuid) => parse(uuid))
 
     benchmark('neo.uuid - stringify 1000 UUIDs', () => {
-      bytesArray.forEach((bytes) => stringify(bytes))
+      bytesArray.forEach((bytes) => {
+        stringifiedUuid = stringify(bytes)
+      })
     })
 
     benchmark('uuid package - stringify 1000 UUIDs', () => {
-      bytesArray.forEach((bytes) => uuidPackageStringify(bytes))
+      bytesArray.forEach((bytes) => {
+        stringifiedUuid = uuidPackageStringify(bytes)
+      })
     })
   })
 })
